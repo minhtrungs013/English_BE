@@ -163,13 +163,15 @@ export class AdminService {
 
   async stats() {
     const week = new Date(Date.now() - 7 * 86_400_000);
-    const [users, admins, newUsers, activeToday, courses, enrollments, pending, library, sentences, words] = await Promise.all([
+    const [users, admins, newUsers, activeToday, courses, enrollments, pending, library, sentences, words, reports] = await Promise.all([
       this.users.countDocuments(), this.users.countDocuments({ role: 'admin' }), this.users.countDocuments({ createdAt: { $gte: week } }),
       this.profiles.countDocuments({ 'progress.reviewedDay': todayKey() }),
       this.courses.countDocuments(), this.enrollments.countDocuments(), this.bank.countDocuments({ status: 'pending' }),
-      this.library.countDocuments(), this.sentences.countDocuments(), this.words.countDocuments()
+      this.library.countDocuments(), this.sentences.countDocuments(), this.words.countDocuments(),
+      // Learners' reports of wrong homework / warm-up questions, waiting for an admin.
+      this.bank.db.collection('question_reports').countDocuments({ status: 'open' })
     ]);
-    return { users, admins, newUsers, activeToday, courses, enrollments, pendingQuestions: pending, libraryWords: library, bankSentences: sentences, savedWords: words };
+    return { users, admins, newUsers, activeToday, courses, enrollments, pendingQuestions: pending, libraryWords: library, bankSentences: sentences, savedWords: words, questionReports: reports };
   }
 
   async listUsers(q: PageQuery) {

@@ -32,6 +32,8 @@ export class Question {
   /** Tense questions: which tense, and why (Vietnamese), shown after handing in. */
   @Prop({ default: '' }) tense?: string;
   @Prop({ default: '' }) explain?: string;
+  /** The question bank item it was made from ('' for questions made from the words); an owner's fix to it reaches this question. */
+  @Prop({ default: '' }) bankId?: string;
 }
 const QuestionSchema = SchemaFactory.createForClass(Question);
 

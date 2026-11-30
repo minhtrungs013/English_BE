@@ -12,6 +12,7 @@ import { WordsModule } from '../words/words.module';
 import { LibraryWord, LibraryWordSchema } from '../library/library.schema';
 import { Course, CourseSchema, Enrollment, EnrollmentSchema } from './course.schema';
 import { CourseWordsService } from './course-words';
+import { QuestionReport, QuestionReportSchema, QuestionReportsController, QuestionReportsService } from './question-reports';
 import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 import { BankItem, BankItemSchema, Homework, HomeworkSchema, Submission, SubmissionSchema } from './homework.schema';
@@ -30,12 +31,13 @@ import { SentenceGrammar, SentenceGrammarSchema, SentenceGrammarService } from '
       { name: User.name, schema: UserSchema },
       { name: SentenceGrammar.name, schema: SentenceGrammarSchema },
       { name: SentenceAttempt.name, schema: SentenceAttemptSchema },
-      { name: LibraryWord.name, schema: LibraryWordSchema }
+      { name: LibraryWord.name, schema: LibraryWordSchema },
+      { name: QuestionReport.name, schema: QuestionReportSchema }
     ]),
     WordsModule, LibraryModule, LookupModule, ProfileModule, TagsModule, NotificationsModule, SentenceBankModule
   ],
-  controllers: [CoursesController],
-  providers: [CoursesService, CourseWordsService, HomeworkService, QuestionsService, SentenceGrammarService],
-  exports: [CoursesService, CourseWordsService, SentenceGrammarService]
+  controllers: [CoursesController, QuestionReportsController],
+  providers: [CoursesService, CourseWordsService, HomeworkService, QuestionsService, SentenceGrammarService, QuestionReportsService],
+  exports: [CoursesService, CourseWordsService, SentenceGrammarService, QuestionReportsService]
 })
 export class CoursesModule {}

@@ -14,6 +14,8 @@ import { SentenceGrammarService } from './sentence-grammar';
 import { fullSentence, sentenceKey } from './sentence-rules';
 import { questionFrom, SentenceBankService } from '../sentence-bank/sentence-bank';
 import { AccessService } from '../access/access';
+import { agreementProblem, fixAgreement } from './agreement';
+import { QuestionReportsService } from './question-reports';
 
 const shuffle = <T,>(a: T[]): T[] => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
 
@@ -39,7 +41,8 @@ export class QuestionsService {
     private readonly grammar: SentenceGrammarService,
     private readonly sentenceBank: SentenceBankService,
     private readonly access: AccessService,
-    private readonly courseWords: CourseWordsService
+    private readonly courseWords: CourseWordsService,
+    private readonly reports: QuestionReportsService
   ) {}
 
   private async owned(user: string, id: string): Promise<CourseDocument> {
@@ -70,6 +73,10 @@ export class QuestionsService {
     }
     if ((prompt.match(/___/g) ?? []).length !== 1) throw new BadRequestException('The sentence needs exactly one blank (___).');
     if (!answer.trim()) throw new BadRequestException('The answer is empty.');
+    if (TENSE_KINDS.includes(kind)) {
+      const agree = agreementProblem(prompt, answer);
+      if (agree) throw new BadRequestException(agree);
+    }
     if (CHOICE_KINDS.includes(kind) && (new Set(choices.map((c) => c.trim().toLowerCase())).size !== 4 || !choices.includes(answer))) {
       throw new BadRequestException('Multiple choice needs 4 different choices, one of them the answer.');
     }
@@ -86,7 +93,9 @@ export class QuestionsService {
   async list(user: string, id: string, day?: number) {
     await this.owned(user, id);
     const items = await this.bank.find({ courseId: id, ...(day ? { day } : {}) }).sort({ day: 1, createdAt: 1 });
-    return items.map((q) => this.view(q));
+    // Learners' open reports on each question.
+    const reported = await this.reports.openByBank(id);
+    return items.map((q) => ({ ...this.view(q), reports: reported.get(String(q._id)) ?? [] }));
   }
 
   /** Per-day counts for the owner's editor. */
@@ -168,6 +177,8 @@ export class QuestionsService {
           + ', and built-in questions only work for verbs (day ' + day + ' has none). Try again later, or write / import questions.');
       }
     }
+    // "everyone ___" takes a singular verb: AI sometimes writes "were taking"; such answers are made singular.
+    drafts = drafts.map((d) => (TENSE_KINDS.includes(d.kind) ? fixAgreement(d) : d));
     const covered = new Set([...drafts, ...reused].map((d) => d.word.toLowerCase()));
     const missing = list.filter((w) => !covered.has(w.toLowerCase()));
 
@@ -276,6 +287,7 @@ export class QuestionsService {
     const c = await this.owned(user, id);
     const q = await this.bank.findOne({ _id: qid, courseId: id });
     if (!q) throw new NotFoundException('Question not found.');
+    const before = { prompt: q.prompt, answer: q.answer, kind: q.kind, accept: [...q.accept], choices: [...q.choices], explain: q.explain, tense: q.tense };
     if (dto.prompt !== undefined) q.prompt = dto.prompt.trim();
     if (dto.answer !== undefined) q.answer = dto.answer.trim();
     if (dto.choices !== undefined) q.choices = dto.choices.map((x) => x.trim());
@@ -300,7 +312,11 @@ export class QuestionsService {
       await this.bank.updateMany({ courseId: id, day: q.day, kind: q.kind, status: 'approved', _id: { $ne: q._id } }, { $set: { status: 'rejected' } });
     }
     await q.save();
-    return this.view(q);
+    // Homework already made with it gets the fix, and handed-in answers are marked again; reports on it are done.
+    const changed = JSON.stringify([before.prompt, before.answer, before.accept, before.choices, before.explain, before.tense]) !== JSON.stringify([q.prompt, q.answer, q.accept, q.choices, q.explain, q.tense]);
+    const synced = changed && QUESTION_KINDS.includes(q.kind) ? await this.reports.syncBankItem(q, before) : { homework: 0, regraded: 0 };
+    if (changed || q.status === 'rejected') await this.reports.resolveBank(String(q._id));
+    return { ...this.view(q), synced };
   }
 
   /**
@@ -349,6 +365,7 @@ export class QuestionsService {
     // Recaps and dialogues one at a time, so a day keeps a single approved one of each.
     const recaps = await this.bank.find({ courseId: id, _id: { $in: ids }, kind: { $in: ['recap', 'dialogue'] } });
     for (const r of recaps) await this.update(user, id, String(r._id), { status });
+    if (status === 'rejected') for (const qid of ids) await this.reports.resolveBank(qid);
     return { updated: ids.length };
   }
 
@@ -369,6 +386,12 @@ export class QuestionsService {
       { $set: { stale: true, status: 'pending' } }
     );
     return r.modifiedCount;
+  }
+
+  /** Bank item ids by their sentence, for a course (homework questions made before they kept their bank item). */
+  async idsByPrompt(courseId: string, prompts: string[]): Promise<[string, string][]> {
+    const list = await this.bank.find({ courseId, prompt: { $in: prompts } }, { prompt: 1 }).lean();
+    return list.map((b) => [b.prompt, String(b._id)]);
   }
 
   /** Approved items for some days of a course (for homework and warm-ups). */

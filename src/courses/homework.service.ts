@@ -7,6 +7,7 @@ import { LibraryService } from '../library/library.service';
 import { User } from '../users/user.schema';
 import { Course, CourseDocument, CourseWord, Enrollment, EnrollmentDocument, currentDay } from './course.schema';
 import { CourseWordsService } from './course-words';
+import { normalizeAnswer } from './answers';
 import { gradeDictation } from '../dictation/dictation.grade';
 import { CHOICE_KINDS, QUESTION_KINDS, TENSE_KINDS, WORD_KINDS, BankItemDocument, Homework, HomeworkDocument, Question, QuestionType, Submission, SubmissionDocument, type SentenceFeedback } from './homework.schema';
 import { containsWord, gradeSentence, SentenceAttempt } from '../practice/sentence-grade';
@@ -14,10 +15,11 @@ import { Dialogue, dialogueBlanks } from './dialogue';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QuestionsService } from './questions.service';
 import { TENSE_LABEL, type Tense } from './tense';
-import { familyKey, wordFormQuestion } from '../common/wordform';
+import { familyKey, learnedWordForm } from '../common/wordform';
 import { SentenceGrammarService } from './sentence-grammar';
 import { fullSentence, wordFormNote } from './sentence-rules';
 import { AccessService } from '../access/access';
+import { QuestionReportsService } from './question-reports';
 
 /** How many earlier words a day's homework reviews (at least this many, or the course's words per day). */
 const MIN_REVIEW = 3;
@@ -66,10 +68,7 @@ export function penaltyFor(lateDays: number): number {
   return lateDays <= 0 ? 100 : lateDays === 1 ? 80 : lateDays === 2 ? 60 : 50;
 }
 
-/** Lower-case, trimmed, straight quotes, single spaces, no punctuation around it. */
-export function normalizeAnswer(s: string): string {
-  return s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-}
+export { normalizeAnswer } from './answers';
 
 function shuffle<T>(a: T[]): T[] {
   const r = [...a];
@@ -146,9 +145,11 @@ const dictatable = (w: CourseWord) => {
 
 /**
  * Up to `max` word-form questions from the words' families (today's words first, then earlier ones),
- * skipping words asked as a blank today and families already used.
+ * skipping words asked as a blank today and families already used. Only forms learned in the course so far are typed;
+ * other forms of a family are multiple choice (learnedWordForm), so nobody is asked to type a word they never met.
  */
 function wordFormQuestions(today: CourseWord[], earlier: CourseWord[], blanked: Set<string>, max: number): Question[] {
+  const known = new Set([...today, ...earlier].map((w) => w.word.trim().toLowerCase()));
   const out: Question[] = [];
   const families = new Set<string>();
   const words = new Set<string>();
@@ -159,11 +160,11 @@ function wordFormQuestions(today: CourseWord[], earlier: CourseWord[], blanked: 
     if (blanked.has(k) || words.has(k) || !w.family?.length) continue;
     const fk = familyKey(w.family);
     if (families.has(fk)) continue;
-    const f = wordFormQuestion(w.family);
+    const f = learnedWordForm(w.family, w.word, known, Math.random, w.ex);
     if (!f) continue;
     families.add(fk);
     words.add(k);
-    out.push({ type: 'wordform', word: w.word, review, prompt: f.prompt, hint: f.pos, choices: [], answer: f.answer, accept: [], explain: f.family + (f.vi ? ' — ' + f.vi : '') });
+    out.push({ type: 'wordform', word: w.word, review, prompt: f.prompt, hint: f.pos, choices: f.choices, answer: f.answer, accept: [], explain: f.family + (f.vi ? ' — ' + f.vi : '') });
   }
   return out;
 }
@@ -190,7 +191,7 @@ function shown(q: Question) {
 
 /** A homework question from an approved bank item. */
 function fromBank(b: BankItemDocument, review: boolean, hint = ''): Question {
-  return { type: b.kind, word: b.word, review, prompt: b.prompt, hint, choices: CHOICE_KINDS.includes(b.kind) ? shuffle(b.choices) : [], answer: b.answer, accept: b.accept, tense: b.tense, explain: b.explain };
+  return { type: b.kind, word: b.word, review, prompt: b.prompt, hint, choices: CHOICE_KINDS.includes(b.kind) ? shuffle(b.choices) : [], answer: b.answer, accept: b.accept, tense: b.tense, explain: b.explain, bankId: String(b._id) };
 }
 
 const tenseLabel = (t: string) => TENSE_LABEL[t as Tense] ?? '';
@@ -228,7 +229,8 @@ export class HomeworkService {
     private readonly notes: NotificationsService,
     private readonly grammar: SentenceGrammarService,
     private readonly access: AccessService,
-    private readonly courseWords: CourseWordsService
+    private readonly courseWords: CourseWordsService,
+    private readonly reports: QuestionReportsService
   ) {}
 
   /* ---------- access ---------- */
@@ -259,8 +261,9 @@ export class HomeworkService {
     const upTo = full.filter((d) => d.day <= day);
     return upTo.map((d) => d.day + ':' + d.words.map((w) => w.word.toLowerCase()).join(',')).join('|') +
       '#' + bank.map((b) => String(b._id) + ':' + ((b as unknown as { updatedAt?: Date }).updatedAt?.getTime() ?? 0)).join(',') +
-      // v2: no "Write a sentence" (it's in Practice), so homework nobody handed in is made again without it.
-      '#v2#d' + (c.dictationPerDay ?? 2) +
+      // v2: no "Write a sentence" (it's in Practice); v3: word forms typed only for learned words (others multiple choice).
+      // Homework nobody handed in is made again.
+      '#v3#d' + (c.dictationPerDay ?? 2) +
       '#w' + hashOf(JSON.stringify(upTo.map((d) => d.words.map((w) => [w.pos, w.meaning, w.vi, w.ex, (w.family ?? []).map((m) => [m.word, m.pos, m.vi, m.ex ?? ''])]))));
   }
 
@@ -367,16 +370,22 @@ export class HomeworkService {
 
   private async result(hw: HomeworkDocument, s: SubmissionDocument) {
     const grammar = await this.grammarOf(hw.questions);
+    // Which bank item each question came from (homework made before questions kept it: found by its sentence),
+    // so an admin can fix it from here; and the ones I reported.
+    const missing = hw.questions.filter((q) => !q.bankId && QUESTION_KINDS.includes(q.type)).map((q) => q.prompt);
+    const found = missing.length ? new Map((await this.questions.idsByPrompt(hw.courseId, missing))) : new Map<string, string>();
+    const mine = await this.reports.mine(s.user, hw.courseId, hw.day);
     return {
       score: s.score, raw: s.raw, correct: s.correct, total: s.total, lateDays: s.lateDays, penalty: s.penalty,
       durationMs: s.durationMs, submittedAt: s.submittedAt?.getTime() ?? null,
       review: hw.questions.map((q, i) => ({
         type: q.type, review: q.review, prompt: q.prompt, hint: q.hint, choices: q.choices,
         tense: q.tense ?? '', tenseLabel: tenseLabel(q.tense ?? ''), explain: q.explain ?? '',
-        yourAnswer: s.answers[i] ?? '', answer: q.answer, correct: !!s.results[i],
+        yourAnswer: s.answers[i] ?? '', answer: q.answer, accept: q.accept, correct: !!s.results[i],
         ...(q.type === 'dictation' ? { grade: gradeDictation(q.answer, s.answers[i] ?? '') } : {}),
         ...(q.type === 'sentence' ? { ai: s.feedback?.[i] ?? null } : {}),
-        grammar: grammar[i]
+        grammar: grammar[i],
+        bankId: q.bankId || found.get(q.prompt) || '', reported: mine.has(q.prompt)
       }))
     };
   }
