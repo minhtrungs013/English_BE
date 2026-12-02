@@ -53,9 +53,13 @@ export class CoursesService {
     return Object.fromEntries(rows.map((r) => [r._id, r.n]));
   }
 
-  private enrollmentView(e: EnrollmentDocument | null, c: CourseDocument) {
+  private enrollmentView(e: EnrollmentDocument | null, c: CourseDocument, scores: number[] = []) {
     if (!e) return null;
     return {
+      // Every day learned: the course is done (the app shows it as completed).
+      completed: new Set(e.learned.map((l) => l.day)).size >= c.totalDays,
+      // My handed-in homework: how many days, and the average score.
+      homework: scores.length, avgScore: scores.length ? Math.round(scores.reduce((s, x) => s + x, 0) / scores.length) : null,
       startDay: e.startDay, currentDay: currentDay(e, c.totalDays),
       learned: e.learned.map((l) => l.day).sort((a, b) => a - b),
       warmedUp: (e.warmedUp ?? []).map((w) => w.day).sort((a, b) => a - b),
@@ -65,14 +69,14 @@ export class CoursesService {
 
   /** Card data for course lists. */
   /** isOwner: the viewer can manage the course (admins manage every course). */
-  private summary(c: CourseDocument, user: string, members: number, e: EnrollmentDocument | null, admin = false) {
+  private summary(c: CourseDocument, user: string, members: number, e: EnrollmentDocument | null, admin = false, scores: number[] = []) {
     const isOwner = admin;
     return {
       id: String(c._id), title: c.title, description: c.description, ownerId: c.ownerId, ownerName: c.ownerName, isOwner,
       visibility: c.visibility, wordsPerDay: c.wordsPerDay, dictationPerDay: c.dictationPerDay ?? 2, totalDays: c.totalDays, tag: c.tag, startDate: c.startDate ?? '',
       readyDays: c.days.filter((d) => d.words.length > 0).length, members,
       ...(isOwner ? { joinCode: c.joinCode } : {}),
-      enrollment: this.enrollmentView(e, c)
+      enrollment: this.enrollmentView(e, c, scores)
     };
   }
 
@@ -84,7 +88,7 @@ export class CoursesService {
     c: CourseDocument, full: { day: number; words: CourseWord[] }[], user: string, members: number, e: EnrollmentDocument | null,
     scores = new Map<number, number>(), bank?: Map<number, { pending: number; approved: number }>, admin = false
   ) {
-    const base = this.summary(c, user, members, e, admin);
+    const base = this.summary(c, user, members, e, admin, [...scores.values()]);
     const open = base.isOwner ? c.totalDays : e ? currentDay(e, c.totalDays) : 0;
     const byDay = new Map(full.map((d) => [d.day, d.words]));
     const days = Array.from({ length: c.totalDays }, (_, i) => {
@@ -124,7 +128,8 @@ export class CoursesService {
     else list = await this.courses.find({ _id: { $in: mine.map((e) => e.courseId) } }).sort({ updatedAt: -1 });
     const counts = await this.memberCounts(list.map((c) => String(c._id)));
     const admin = await this.access.isAdmin(user);
-    return list.map((c) => this.summary(c, user, counts[String(c._id)] ?? 0, myEnrollment.get(String(c._id)) ?? null, admin));
+    const scores = await this.homework.myScoresByCourse(user, [...myEnrollment.keys()]);
+    return list.map((c) => this.summary(c, user, counts[String(c._id)] ?? 0, myEnrollment.get(String(c._id)) ?? null, admin, scores.get(String(c._id))));
   }
 
   async get(user: string, id: string) {

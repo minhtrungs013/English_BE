@@ -580,6 +580,15 @@ export class HomeworkService {
   }
 
   /** My submitted scores in a course, by day. */
+  /** My handed-in homework scores in these courses, by course. */
+  async myScoresByCourse(user: string, courseIds: string[]): Promise<Map<string, number[]>> {
+    if (!courseIds.length) return new Map();
+    const rows = await this.submissions.find({ user, courseId: { $in: courseIds }, submittedAt: { $ne: null } }, { courseId: 1, score: 1 }).lean();
+    const out = new Map<string, number[]>();
+    for (const r of rows) out.set(r.courseId, [...(out.get(r.courseId) ?? []), r.score]);
+    return out;
+  }
+
   async myScores(user: string, courseId: string): Promise<Map<number, number>> {
     const rows = await this.submissions.find({ courseId, user, submittedAt: { $ne: null } }, { day: 1, score: 1 }).lean();
     return new Map(rows.map((r) => [r.day, r.score]));
