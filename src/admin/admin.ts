@@ -28,6 +28,7 @@ import { Profile, ProfileSchema } from '../profile/profile.schema';
 import { WordSentence, WordSentenceSchema } from '../sentence-bank/sentence-bank';
 import { User, UserSchema } from '../users/user.schema';
 import { Word, WordSchema } from '../words/word.schema';
+import { aiKey } from '../audit/claude';
 
 const PAGE = 30;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -533,8 +534,8 @@ export class AdminService {
   async regenerateLibrary(id: string, posIn?: string) {
     const w = await this.library.findById(id).lean();
     if (!w) throw new NotFoundException('Word not found.');
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
-    if (!key) throw new BadRequestException('AI isn’t set up on the server (ANTHROPIC_API_KEY).');
+    const key = aiKey(this.config);
+    if (!key) throw new BadRequestException('AI isn’t set up on the server (ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY).');
     // Same part of speech as now (a noun stays a noun) unless the admin picked another; the meanings are written fresh.
     const pos = posIn ?? w.pos;
     const ai = await aiLookup(w.word, key, this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'), 'library-regenerate', { pos });

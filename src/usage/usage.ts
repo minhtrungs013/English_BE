@@ -10,7 +10,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Model, type QueryFilter } from 'mongoose';
 import { AdminGuard } from '../access/access';
-import { claudeFetch } from '../audit/claude';
+import { claudeFetch, aiKey } from '../audit/claude';
 import { UserId } from '../auth/auth.decorators';
 import { LibraryWord, LibraryWordSchema } from '../library/library.schema';
 import { ProfileModule } from '../profile/profile.module';
@@ -136,7 +136,7 @@ export class UsageService {
     private readonly config: ConfigService
   ) {}
 
-  private get aiKey() { return this.config.get<string>('ANTHROPIC_API_KEY'); }
+  private get aiKey() { return aiKey(this.config); }
   private get model() { return this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'); }
 
   /** The meaning to write for: the library's (shared), else the user's own word. */

@@ -11,6 +11,7 @@ import { LibraryWord } from '../library/library.schema';
 import { ProfileService } from '../profile/profile.service';
 import { WordsService } from '../words/words.service';
 import { containsWord, gradeSentence, MISTAKE_TYPES, SentenceAttempt, SentenceSuggestion, type SentenceGrade } from './sentence-grade';
+import { aiKey } from '../audit/claude';
 
 export { MISTAKE_TYPES };
 
@@ -115,7 +116,7 @@ export class SentenceCheckService {
     const family = (w.family ?? []).map((m) => m.word);
     if (dto.sentence.split(' ').length < 3) throw new BadRequestException('Please write a full sentence (at least 3 words).');
     if (!containsWord(dto.sentence, w.word, family)) throw new BadRequestException('Your sentence doesn’t use “' + w.word + '” yet.');
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     if (!key) throw new ServiceUnavailableException('AI isn’t set up yet.');
     if (!(await this.profile.useDaily(user, 'sentence'))) {
       const { limit } = await this.profile.dailyStatus(user, 'sentence');

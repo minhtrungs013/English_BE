@@ -4,7 +4,7 @@ import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsIn, IsMongoId, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Model } from 'mongoose';
-import { claudeFetch } from '../audit/claude';
+import { claudeFetch, aiKey } from '../audit/claude';
 import { UserId } from '../auth/auth.decorators';
 import { MISTAKE_TYPES, SentenceAttempt, SentenceAttemptSchema, type MistakeType, type SentenceMistake } from '../practice/sentence-grade';
 import { ProfileModule } from '../profile/profile.module';
@@ -56,7 +56,7 @@ export class PhraseAiService {
     private readonly config: ConfigService
   ) {}
 
-  private get key() { return this.config.get<string>('ANTHROPIC_API_KEY'); }
+  private get key() { return aiKey(this.config); }
   private get model() { return this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'); }
 
   /** One of today's AI uses; 429 with a clear message when they're used up. */

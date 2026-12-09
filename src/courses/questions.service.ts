@@ -16,6 +16,7 @@ import { questionFrom, SentenceBankService } from '../sentence-bank/sentence-ban
 import { AccessService } from '../access/access';
 import { agreementProblem, fixAgreement } from './agreement';
 import { QuestionReportsService } from './question-reports';
+import { aiKey } from '../audit/claude';
 
 const shuffle = <T,>(a: T[]): T[] => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map(([, x]) => x);
 
@@ -142,7 +143,7 @@ export class QuestionsService {
     let source: 'ai' | 'template' = 'template';
     /** Why AI wasn't used: no key on the server, or the call failed. */
     let aiProblem: 'off' | 'failed' | '' = '';
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     const model = this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5');
     const list = words.map((w) => w.word).filter((w) => !dto.reuse || short.has(w));
     if (key) {
@@ -203,7 +204,7 @@ export class QuestionsService {
     if (skipIfExists && (await this.bank.exists({ courseId: id, day, kind: 'dialogue', status: { $ne: 'rejected' } }))) {
       return { skipped: true, quota: await this.profile.dailyStatus(user, 'courseAi'), items: await this.list(user, id, day) };
     }
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     if (!key) throw new UnprocessableEntityException('AI isn’t set up on the server. Write the dialogue by hand or import it.');
     const admin = await this.access.isAdmin(user);
     if (!admin) {
@@ -240,7 +241,7 @@ export class QuestionsService {
     this.checkDay(c, day);
     const review = this.reviewWords(c, day);
     if (!review.length) throw new BadRequestException('Day ' + day + ' has no earlier words to recap.');
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     if (!key) throw new UnprocessableEntityException('AI isn’t set up on the server. Write the recap by hand.');
     const admin = await this.access.isAdmin(user);
     if (!admin) {

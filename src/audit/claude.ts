@@ -1,6 +1,23 @@
+import type { ConfigService } from '@nestjs/config';
 import { audit } from './audit';
 
-const URL = 'https://api.anthropic.com/v1/messages';
+/**
+ * Claude's Messages API. ANTHROPIC_BASE_URL points it at a third-party Claude gateway (default: Anthropic's own API).
+ * Read at call time: ConfigModule loads .env into process.env at start-up.
+ */
+const messagesUrl = () => (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '') + '/v1/messages';
+
+/**
+ * The key for Claude: ANTHROPIC_AUTH_TOKEN (a gateway token, sent as "Authorization: Bearer") wins over
+ * ANTHROPIC_API_KEY (an Anthropic key, sent as "x-api-key"). Empty when AI isn't set up.
+ */
+export function aiKey(config: ConfigService): string | undefined {
+  return config.get<string>('ANTHROPIC_AUTH_TOKEN') || config.get<string>('ANTHROPIC_API_KEY') || undefined;
+}
+
+function authHeaders(key: string): Record<string, string> {
+  return process.env.ANTHROPIC_AUTH_TOKEN ? { authorization: `Bearer ${key}` } : { 'x-api-key': key };
+}
 
 interface Usage { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
 
@@ -21,10 +38,10 @@ export async function claudeFetch(
   const base = { kind: 'ai', action, model, detail };
   let res: Response;
   try {
-    res = await fetch(URL, {
+    res = await fetch(messagesUrl(), {
       method: 'POST',
       signal: opts.signal,
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      headers: { ...authHeaders(key), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify(body)
     });
   } catch (e) {

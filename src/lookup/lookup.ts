@@ -14,6 +14,7 @@ import { WordsModule } from '../words/words.module';
 import { aiLookup } from './ai';
 import { WordsService } from '../words/words.service';
 import { BUILTIN_DICT } from './builtin-dict';
+import { aiKey } from '../audit/claude';
 
 export interface LookupResult {
   source: 'collection' | 'library' | 'builtin' | 'ai' | 'online';
@@ -96,7 +97,7 @@ export class LookupService {
 
   /** The word family from AI (empty without a key, for phrases, or when the call fails). */
   private async aiFamilyOnly(word: string): Promise<FamilyMember[]> {
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     if (!key || /s/.test(word)) return [];
     const ai = await aiLookup(word, key, this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'), 'lookup-family');
     return ai?.family ?? [];
@@ -105,7 +106,7 @@ export class LookupService {
   /** OpenAI when configured (and not `noAi`), otherwise (or on failure) the free online dictionaries. No quota checks here. */
   async external(word: string, opts: { noAi?: boolean } = {}): Promise<LookupResult | null> {
     // const key = opts.noAi ? undefined : this.config.get<string>('OPENAI_API_KEY');
-    const key = opts.noAi ? undefined : this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = opts.noAi ? undefined : aiKey(this.config);
     if (key) {
       // const ai = await aiLookup(word, key, this.config.get<string>('OPENAI_MODEL', 'gpt-4o-mini'));
       const ai = await aiLookup(word, key, this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'));

@@ -18,6 +18,7 @@ import { WordsService } from '../words/words.service';
 import { AiError, aiRound, aiStream, CHAT_LESSONS, SYSTEM, type ChatMessage, type ToolCall } from './chat.ai';
 import { hasMeaning } from '../library/library.schema';
 import { fakePlan, fakeText } from './chat.fake';
+import { aiKey } from '../audit/claude';
 
 /** Longest question the user may send; earlier turns may be longer (the bot's answers). */
 const MAX_QUESTION = 500;
@@ -85,7 +86,7 @@ export class ChatService {
   /** Test mode: CHAT_FAKE=1, or no OpenAI key at all. */
   get fake(): boolean {
     // return this.config.get<string>('CHAT_FAKE') === '1' || !this.config.get<string>('OPENAI_API_KEY');
-    return this.config.get<string>('CHAT_FAKE') === '1' || !this.config.get<string>('ANTHROPIC_API_KEY');
+    return this.config.get<string>('CHAT_FAKE') === '1' || !aiKey(this.config);
   }
 
   status(user: string) {
@@ -160,7 +161,7 @@ export class ChatService {
     }
 
     // const key = this.config.get<string>('OPENAI_API_KEY')!;
-    const key = this.config.get<string>('ANTHROPIC_API_KEY')!;
+    const key = aiKey(this.config)!;
     // const model = this.config.get<string>('CHAT_MODEL') || this.config.get<string>('OPENAI_MODEL', 'gpt-4o-mini');
     const model = this.config.get<string>('CHAT_MODEL') || this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5');
     const messages: { role: string; content?: string | null; tool_calls?: unknown; tool_call_id?: string }[] = [{ role: 'system', content: SYSTEM }, ...history];

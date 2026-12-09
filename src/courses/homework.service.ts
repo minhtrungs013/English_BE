@@ -20,6 +20,7 @@ import { SentenceGrammarService } from './sentence-grammar';
 import { fullSentence, wordFormNote } from './sentence-rules';
 import { AccessService } from '../access/access';
 import { QuestionReportsService } from './question-reports';
+import { aiKey } from '../audit/claude';
 
 /** How many earlier words a day's homework reviews (at least this many, or the course's words per day). */
 const MIN_REVIEW = 3;
@@ -409,7 +410,7 @@ export class HomeworkService {
    * word and has at least 5 words passes, without a score. Each graded sentence also goes to the learner's mistake notebook.
    */
   private async gradeSentences(user: string, hw: HomeworkDocument, answers: string[]): Promise<Record<string, SentenceFeedback>> {
-    const key = this.config.get<string>('ANTHROPIC_API_KEY');
+    const key = aiKey(this.config);
     const model = this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5');
     const out: Record<string, SentenceFeedback> = {};
     await Promise.all(hw.questions.map(async (q, i) => {
