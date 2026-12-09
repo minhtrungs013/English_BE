@@ -25,7 +25,6 @@ import { WordsModule } from './words/words.module';
 import { UsageModule } from './usage/usage';
 import { PhrasesModule } from './phrases/phrases';
 import { PhraseAiModule } from './phrases/phrase-ai';
-import { SpeechModule } from './speech/speech';
 
 @Module({
   imports: [
@@ -58,7 +57,6 @@ import { SpeechModule } from './speech/speech';
     GrammarModule,
     DictationModule,
     ChatModule,
-    SpeechModule,
     UsageModule,
     DataModule
   ],
