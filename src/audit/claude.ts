@@ -66,6 +66,22 @@ async function send(model: string, key: string, body: Record<string, unknown>, s
   });
 }
 
+/**
+ * The signal an AI call runs with: AI_TIMEOUT_MS (default 90 s) is the time limit for every feature, in place of the
+ * shorter limits the features set themselves (AbortSignal.timeout), since a gateway can take longer. Any other abort
+ * from the caller (the chat was closed, the request was cancelled) still stops the call at once.
+ */
+function aiSignal(caller?: AbortSignal): AbortSignal {
+  const own = AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 90_000);
+  if (!caller) return own;
+  const ctl = new AbortController();
+  const onCaller = () => { if ((caller.reason as Error | undefined)?.name !== 'TimeoutError') ctl.abort(caller.reason); };
+  if (caller.aborted) onCaller();
+  else caller.addEventListener('abort', onCaller, { once: true });
+  own.addEventListener('abort', () => ctl.abort(own.reason), { once: true });
+  return ctl.signal;
+}
+
 interface Usage { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
 
 /**
@@ -86,7 +102,7 @@ export async function claudeFetch(
   const base = { kind: 'ai', action, model, detail };
   let res: Response;
   try {
-    res = await send(model, key, body, opts.signal);
+    res = await send(model, key, body, aiSignal(opts.signal));
   } catch (e) {
     const aborted = e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
     audit({ ...base, ok: false, status: 0, ms: Date.now() - started, inTokens: 0, outTokens: 0, error: aborted ? e.name : String(e).slice(0, 300) });
