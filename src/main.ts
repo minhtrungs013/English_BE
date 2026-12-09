@@ -5,8 +5,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { applyAiModel } from './audit/claude';
 
 async function bootstrap() {
+  // .env is loaded by now (ConfigModule.forRoot runs when AppModule is imported).
+  applyAiModel();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
   // Behind a hosting proxy (Render, etc.): use the client's real IP so per-IP rate limits work.
