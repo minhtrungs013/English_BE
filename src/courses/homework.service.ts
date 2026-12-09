@@ -439,6 +439,9 @@ export class HomeworkService {
     const hw = await this.homework.findOne({ courseId: id, day });
     if (!hw) throw new ConflictException('Open the homework first.');
     if (answers.length !== hw.questions.length) throw new ConflictException('This homework has changed. Reload it and try again.');
+    // Before the AI grading, so handing in a finished day again costs no AI calls.
+    const prev = await this.submissions.findOne({ courseId: id, user, day });
+    if (prev?.submittedAt) throw new ConflictException('You’ve already handed in day ' + day + '.');
     const feedback = await this.gradeSentences(user, hw, answers);
     const results = hw.questions.map((q, i) => {
       if (q.type === 'dictation') return gradeDictation(q.answer, answers[i] ?? '').passed;
@@ -452,8 +455,6 @@ export class HomeworkService {
     const penalty = penaltyFor(lateDays);
     const raw = total ? Math.round((correct / total) * 100) : 0;
     const now = new Date();
-    const prev = await this.submissions.findOne({ courseId: id, user, day });
-    if (prev?.submittedAt) throw new ConflictException('You’ve already handed in day ' + day + '.');
     const openedAt = prev?.openedAt ?? now;
     let s: SubmissionDocument | null;
     try {

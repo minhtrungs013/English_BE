@@ -95,12 +95,20 @@ export class LookupService {
     return this.external(word);
   }
 
-  /** The word family from AI (empty without a key, for phrases, or when the call fails). */
+  /** word → [family, asked at]: built-in words (and an empty answer) aren't stored, so asking again would call AI on every lookup. */
+  private readonly families = new Map<string, [Promise<FamilyMember[]>, number]>();
+
+  /** The word family from AI (empty without a key, for phrases, or when the call fails). Remembered for a day. */
   private async aiFamilyOnly(word: string): Promise<FamilyMember[]> {
     const key = aiKey(this.config);
-    if (!key || /s/.test(word)) return [];
-    const ai = await aiLookup(word, key, this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'), 'lookup-family');
-    return ai?.family ?? [];
+    if (!key || /\s/.test(word)) return [];
+    const lw = word.toLowerCase();
+    const hit = this.families.get(lw);
+    if (hit && Date.now() - hit[1] < 86_400_000) return hit[0];
+    const p = aiLookup(word, key, this.config.get<string>('ANTHROPIC_MODEL', 'claude-haiku-4-5'), 'lookup-family').then((ai) => ai?.family ?? [], () => []);
+    if (this.families.size >= 5000) this.families.delete(this.families.keys().next().value!);
+    this.families.set(lw, [p, Date.now()]);
+    return p;
   }
 
   /** OpenAI when configured (and not `noAi`), otherwise (or on failure) the free online dictionaries. No quota checks here. */

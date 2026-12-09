@@ -5,6 +5,9 @@ dist/
 .env.*
 !.env.example
 
+# Database backups (users' courses and words): never commit
+backup-*.json
+
 # AI grammar batches (scripts/export-sentence-grammar.js)
 grammar-batch/input/
 grammar-batch/output/

@@ -77,10 +77,11 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  /** Returns a new token and the user: tokens issued before the change (this one too) stop working. */
   @Post('change-password')
-  @HttpCode(204)
-  async changePassword(@UserId() id: string, @Body() dto: ChangePasswordDto) {
-    await this.auth.changePassword(id, dto);
+  @HttpCode(200)
+  changePassword(@UserId() id: string, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(id, dto);
   }
 
   /** Permanently delete the account and all of its vocabulary. */

@@ -14,6 +14,7 @@ import { WordsService } from '../words/words.service';
 import { Word, WordSchema } from '../words/word.schema';
 import SEED from './seed/phrases.json';
 import { IRREGULAR_VERBS, pastForms, tenseOf, type PhraseTense } from './tense';
+import { decodeParam } from '../common/parse-object-id.pipe';
 
 /* ---------- data ---------- */
 
@@ -581,8 +582,8 @@ export class PhrasesController {
   @Get() list(@UserId() user: string, @Query() q: PhraseQuery) { return this.svc.list(user, q); }
   /** GET /api/phrases/for-word?word=toothpaste */
   @Get('for-word') forWord(@Query('word') word = '') { return this.svc.forWord(String(word).slice(0, 80)); }
-  @Get(':key') get(@UserId() user: string, @Param('key') key: string) { return this.svc.get(user, decodeURIComponent(key)); }
-  @Post(':key/save') save(@UserId() user: string, @Param('key') key: string) { return this.svc.save(user, decodeURIComponent(key)); }
+  @Get(':key') get(@UserId() user: string, @Param('key') key: string) { return this.svc.get(user, decodeParam(key)); }
+  @Post(':key/save') save(@UserId() user: string, @Param('key') key: string) { return this.svc.save(user, decodeParam(key)); }
 }
 
 @ApiTags('practice')
@@ -605,7 +606,7 @@ export class AdminPhrasesController {
 
   @Get() list(@Query() q: PhraseQuery) { return this.svc.adminList(q); }
   @Post('import') @HttpCode(200) import(@Body() dto: PhraseImportDto) { return this.svc.adminImport(dto); }
-  @Delete(':key') @HttpCode(204) async remove(@Param('key') key: string) { await this.svc.adminDelete(decodeURIComponent(key)); }
+  @Delete(':key') @HttpCode(204) async remove(@Param('key') key: string) { await this.svc.adminDelete(decodeParam(key)); }
 }
 
 @Module({

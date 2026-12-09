@@ -11,6 +11,11 @@ export class User {
   @Prop({ enum: ['user', 'admin'], default: 'user' }) role: string;
   /** Plan id (daily limits, see PlanService); empty = the default plan. */
   @Prop({ default: '' }) plan: string;
+  /** In every token (`v`); bumped when the password changes, so older tokens stop working. */
+  @Prop({ default: 0 }) tokenVersion: number;
+  /** Wrong passwords in a row; LOCK_AFTER of them lock logging in until lockedUntil. */
+  @Prop({ default: 0 }) failedLogins: number;
+  @Prop({ type: Date, default: null }) lockedUntil: Date | null;
 }
 
 export type UserDocument = HydratedDocument<User>;

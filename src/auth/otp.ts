@@ -134,17 +134,24 @@ export class OtpService {
 
   /** Checks the code; on success removes it and returns its payload. Wrong codes count; 5 wrong ones end the code. */
   async verify(email: string, purpose: OtpPurpose, code: string): Promise<Otp['payload']> {
-    const o = await this.otps.findOne({ email, purpose });
-    if (!o || o.expiresAt.getTime() < Date.now()) throw new BadRequestException('The code has expired. Please ask for a new one.');
-    if (o.attempts >= MAX_ATTEMPTS) throw new BadRequestException('Too many wrong tries. Please ask for a new code.');
+    // Take a try before checking (one atomic update), so parallel requests can't get more than MAX_ATTEMPTS guesses.
+    const o = await this.otps.findOneAndUpdate(
+      { email, purpose, expiresAt: { $gt: new Date() }, attempts: { $lt: MAX_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!o) {
+      const used = await this.otps.exists({ email, purpose, expiresAt: { $gt: new Date() } });
+      throw new BadRequestException(used ? 'Too many wrong tries. Please ask for a new code.' : 'The code has expired. Please ask for a new one.');
+    }
     const a = Buffer.from(this.hash(email, purpose, code.trim()));
     const b = Buffer.from(o.codeHash);
     if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      await this.otps.updateOne({ _id: o._id }, { $inc: { attempts: 1 } });
-      const left = MAX_ATTEMPTS - o.attempts - 1;
+      const left = MAX_ATTEMPTS - o.attempts;
       throw new BadRequestException(left > 0 ? 'Wrong code. ' + left + ' tries left.' : 'Too many wrong tries. Please ask for a new code.');
     }
-    await this.otps.deleteOne({ _id: o._id });
+    // Only the request that removes the code may use it (two at once with the right code: the second gets "expired").
+    if ((await this.otps.deleteOne({ _id: o._id })).deletedCount !== 1) throw new BadRequestException('The code has expired. Please ask for a new one.');
     return o.payload;
   }
 }

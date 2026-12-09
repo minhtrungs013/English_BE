@@ -17,6 +17,7 @@ import { ProfileModule } from '../profile/profile.module';
 import { ProfileService } from '../profile/profile.service';
 import { User, UserSchema } from '../users/user.schema';
 import { Word, WordSchema } from '../words/word.schema';
+import { decodeParam } from '../common/parse-object-id.pipe';
 
 /* ---------- data ---------- */
 
@@ -377,7 +378,7 @@ export class UsageController {
   @Get(':word')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   get(@UserId() user: string, @Param('word') word: string, @Query() q: UsageQuery) {
-    return this.usage.get(user, decodeURIComponent(word).slice(0, 80), q.generate === '1');
+    return this.usage.get(user, decodeParam(word).slice(0, 80), q.generate === '1');
   }
 
   /** "This is wrong": goes to the admins. */
@@ -385,7 +386,7 @@ export class UsageController {
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   report(@UserId() user: string, @Param('word') word: string, @Body() dto: UsageReportDto) {
-    return this.usage.report(user, decodeURIComponent(word).slice(0, 80), dto.note ?? '');
+    return this.usage.report(user, decodeParam(word).slice(0, 80), dto.note ?? '');
   }
 }
 
@@ -397,10 +398,10 @@ export class UsageAdminController {
   constructor(private readonly usage: UsageService) {}
 
   @Get() list(@Query() q: UsageAdminQuery) { return this.usage.adminList(q); }
-  @Patch(':key') patch(@Param('key') key: string, @Body() dto: UsagePatchDto) { return this.usage.adminPatch(keyOf(decodeURIComponent(key)), dto); }
-  @Post(':key/approve') @HttpCode(200) approve(@Param('key') key: string) { return this.usage.adminApprove(keyOf(decodeURIComponent(key))); }
-  @Post(':key/regenerate') @HttpCode(200) regenerate(@UserId() me: string, @Param('key') key: string) { return this.usage.adminRegenerate(me, keyOf(decodeURIComponent(key))); }
-  @Delete(':key') @HttpCode(204) async remove(@Param('key') key: string) { await this.usage.adminDelete(keyOf(decodeURIComponent(key))); }
+  @Patch(':key') patch(@Param('key') key: string, @Body() dto: UsagePatchDto) { return this.usage.adminPatch(keyOf(decodeParam(key)), dto); }
+  @Post(':key/approve') @HttpCode(200) approve(@Param('key') key: string) { return this.usage.adminApprove(keyOf(decodeParam(key))); }
+  @Post(':key/regenerate') @HttpCode(200) regenerate(@UserId() me: string, @Param('key') key: string) { return this.usage.adminRegenerate(me, keyOf(decodeParam(key))); }
+  @Delete(':key') @HttpCode(204) async remove(@Param('key') key: string) { await this.usage.adminDelete(keyOf(decodeParam(key))); }
   /** Writes the usage of library words that have none (most saved first), in the background. */
   @Post('generate-library') @HttpCode(200) generateLibrary(@UserId() me: string, @Body() dto: GenerateLibraryDto) { return this.usage.adminGenerateLibrary(me, dto.limit ?? 50); }
 }

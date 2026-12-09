@@ -10,6 +10,7 @@ import { MISTAKE_TYPES, SentenceAttempt, SentenceAttemptSchema, type MistakeType
 import { ProfileModule } from '../profile/profile.module';
 import { ProfileService, type DailyQuota } from '../profile/profile.service';
 import { Phrase, PhraseFillers, PhraseFillersSchema, PhraseSchema, PhrasesModule, PhrasesService, PracticePhrase, PracticePhraseSchema, RolePlay, RolePlaySchema, phraseKey, type PhraseFiller } from './phrases';
+import { decodeParam } from '../common/parse-object-id.pipe';
 
 /** Learner lines in a role-play (then it ends). */
 const MAX_TURNS = 8;
@@ -302,7 +303,7 @@ export class PhraseAiController {
   /** My own sentence with a phrase, graded by AI: POST /api/practice/phrases/own */
   @Post('phrases/own') @HttpCode(200) own(@UserId() user: string, @Body() dto: OwnSentenceDto) { return this.svc.ownSentence(user, dto); }
   /** AI looks for my words that fit a slot phrase: POST /api/practice/phrases/:key/my-words */
-  @Post('phrases/:key/my-words') @HttpCode(200) myWords(@UserId() user: string, @Param('key') key: string) { return this.svc.findMyWords(user, decodeURIComponent(key)); }
+  @Post('phrases/:key/my-words') @HttpCode(200) myWords(@UserId() user: string, @Param('key') key: string) { return this.svc.findMyWords(user, decodeParam(key)); }
   @Post('roleplay') start(@UserId() user: string, @Body() dto: RolePlayStartDto) { return this.svc.start(user, dto); }
   @Post('roleplay/:id/say') @HttpCode(200) say(@UserId() user: string, @Param() p: IdParam, @Body() dto: RolePlaySayDto) { return this.svc.say(user, p.id, dto); }
   @Post('roleplay/:id/finish') @HttpCode(200) finish(@UserId() user: string, @Param() p: IdParam) { return this.svc.finish(user, p.id); }

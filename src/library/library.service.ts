@@ -213,6 +213,9 @@ export class LibraryService implements OnApplicationBootstrap {
   async unshare(user: string, id: string): Promise<void> {
     const d = await this.findOne(id);
     if (d.authorId !== user) throw new ForbiddenException('You can only remove words you shared.');
+    // Others may have saved the word or used it in a course (as links): they keep its details as their own.
+    const details = [d.toObject() as unknown as LibraryDetails];
+    await Promise.all([detachFromCourses(this.lib.db.db!, details), detachFromWords(this.lib.db.db!, details)]);
     await d.deleteOne();
   }
 

@@ -22,12 +22,14 @@ export class JwtAuthGuard implements CanActivate {
     if (type !== 'Bearer' || !token) throw new UnauthorizedException('Please log in.');
     let payload: AuthUser;
     try {
-      payload = await this.jwt.verifyAsync<AuthUser>(token);
+      payload = await this.jwt.verifyAsync<AuthUser>(token, { algorithms: ['HS256'] });
     } catch {
       throw new UnauthorizedException('Your session has expired. Please log in again.');
     }
-    // A token outlives a deleted account, so make sure the account is still there.
-    if (!(await this.users.exists({ _id: payload.sub }))) throw new UnauthorizedException('Your account no longer exists.');
+    // A token outlives a deleted account and a password change, so check both. Tokens from before `v` count as version 0.
+    const u = await this.users.findById(payload.sub, { tokenVersion: 1 }).lean().catch(() => null);
+    if (!u) throw new UnauthorizedException('Your account no longer exists.');
+    if ((u.tokenVersion ?? 0) !== (payload.v ?? 0)) throw new UnauthorizedException('Your password was changed. Please log in again.');
     req.user = payload;
     return true;
   }

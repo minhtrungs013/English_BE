@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -11,6 +11,12 @@ import { OtpService } from './otp';
 import { hashPassword, verifyPassword } from './password';
 
 export interface AuthResponse { accessToken: string; user: PublicUser }
+
+/** Wrong passwords in a row that lock logging in, and for how long. */
+const LOCK_AFTER = 10;
+const LOCK_MS = 15 * 60_000;
+/** Checked against when the email is unknown, so that answer takes as long as a wrong password. */
+const DUMMY_HASH = 'AAAAAAAAAAAAAAAAAAAAAA==:' + Buffer.alloc(64).toString('base64');
 
 @Injectable()
 export class AuthService {
@@ -26,8 +32,17 @@ export class AuthService {
   ) {}
 
   private async issue(u: UserDocument): Promise<AuthResponse> {
-    const accessToken = await this.jwt.signAsync({ sub: String(u._id), email: u.email });
+    const accessToken = await this.jwt.signAsync({ sub: String(u._id), email: u.email, v: u.tokenVersion ?? 0 });
     return { accessToken, user: publicUser(u) };
+  }
+
+  /** New password: older tokens (other devices, a stolen token) stop working, and the lock is lifted. */
+  private async setPassword(u: UserDocument, password: string): Promise<void> {
+    u.passwordHash = await hashPassword(password);
+    u.tokenVersion = (u.tokenVersion ?? 0) + 1;
+    u.failedLogins = 0;
+    u.lockedUntil = null;
+    await u.save();
   }
 
   /** Step 1 of sign-up: keeps the details and emails a 6-digit code. The account is created by verifyRegister. */
@@ -77,16 +92,25 @@ export class AuthService {
     await this.otp.verify(dto.email, 'reset', dto.code);
     const u = await this.users.findOne({ email: dto.email });
     if (!u) throw new BadRequestException('The code has expired. Please ask for a new one.');
-    u.passwordHash = await hashPassword(dto.password);
-    await u.save();
+    await this.setPassword(u, dto.password);
     this.log.log('Password reset: ' + String(u._id));
     return this.issue(u);
   }
 
   async login(dto: LoginDto): Promise<AuthResponse> {
     const u = await this.users.findOne({ email: dto.email });
-    // Same message for unknown email and wrong password, so emails can't be probed.
-    if (!u || !(await verifyPassword(dto.password, u.passwordHash))) throw new UnauthorizedException('Incorrect email or password.');
+    // Same message and about the same time for unknown email and wrong password, so emails can't be probed.
+    if (!u) { await verifyPassword(dto.password, DUMMY_HASH); throw new UnauthorizedException('Incorrect email or password.'); }
+    // Per account, on top of the per-IP limit: guessing from many IPs still locks the account for a while.
+    if (u.lockedUntil && u.lockedUntil.getTime() > Date.now()) {
+      throw new HttpException({ statusCode: 429, message: 'Too many wrong passwords. Try again in ' + Math.ceil((u.lockedUntil.getTime() - Date.now()) / 60_000) + ' minutes, or reset your password.' }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (!(await verifyPassword(dto.password, u.passwordHash))) {
+      const failed = (u.failedLogins ?? 0) + 1;
+      await this.users.updateOne({ _id: u._id }, failed >= LOCK_AFTER ? { $set: { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MS) } } : { $inc: { failedLogins: 1 } });
+      throw new UnauthorizedException('Incorrect email or password.');
+    }
+    if (u.failedLogins || u.lockedUntil) await this.users.updateOne({ _id: u._id }, { $set: { failedLogins: 0, lockedUntil: null } });
     return this.issue(u);
   }
 
@@ -103,12 +127,13 @@ export class AuthService {
     return publicUser(u);
   }
 
-  async changePassword(id: string, dto: ChangePasswordDto): Promise<void> {
+  /** Returns a new token: the one in use stops working with the password change. */
+  async changePassword(id: string, dto: ChangePasswordDto): Promise<AuthResponse> {
     const u = await this.users.findById(id);
     if (!u) throw new NotFoundException('Account not found');
     if (!(await verifyPassword(dto.currentPassword, u.passwordHash))) throw new UnauthorizedException('Current password is incorrect.');
-    u.passwordHash = await hashPassword(dto.newPassword);
-    await u.save();
+    await this.setPassword(u, dto.newPassword);
+    return this.issue(u);
   }
 
   async deleteAccount(id: string): Promise<void> {
