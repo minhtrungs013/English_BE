@@ -1,67 +1,117 @@
 import type { ConfigService } from '@nestjs/config';
 import { audit } from './audit';
-import { openaiUrl, toClaudeResponse, toOpenAiRequest } from './openai-compat';
+import { toClaudeResponse, toOpenAiRequest } from './openai-compat';
 
 /**
- * Claude's Messages API. ANTHROPIC_BASE_URL points it at a third-party Claude gateway (default: Anthropic's own API).
- * Read at call time: ConfigModule loads .env into process.env at start-up.
+ * Four ways to reach the AI, picked with AI_ROUTE (read at call time, so a restart with a new value switches them):
+ *   openai          OpenAI directly        https://api.openai.com/v1/chat/completions   OPENAI_API_KEY      OPENAI_MODEL
+ *   claude          Anthropic directly     https://api.anthropic.com/v1/messages        ANTHROPIC_API_KEY   CLAUDE_MODEL
+ *   gateway-openai  a gateway, OpenAI API  {GATEWAY_BASE_URL}/v1/chat/completions       GATEWAY_OPENAI_KEY  GATEWAY_OPENAI_MODEL
+ *   gateway-claude  a gateway, Claude API  {GATEWAY_BASE_URL}/v1/messages               GATEWAY_CLAUDE_KEY  GATEWAY_CLAUDE_MODEL
+ * Each route has its own key and model, so only AI_ROUTE changes. The direct routes always use the official addresses.
+ * Without AI_ROUTE the older setup applies (the model name picks the API; ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN,
+ * OPENAI_BASE_URL), so a server that hasn't set AI_ROUTE works as before.
  */
-const messagesUrl = () => (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '') + '/v1/messages';
+export const AI_ROUTES = ['openai', 'claude', 'gateway-openai', 'gateway-claude'] as const;
+export type AiRoute = (typeof AI_ROUTES)[number];
+export type AiProvider = 'anthropic' | 'openai';
+
+/** Where one AI call goes. model: the route's model (it replaces the caller's); undefined in the older setup. */
+interface Target { route: AiRoute | 'legacy'; format: AiProvider; url: string; key?: string; bearer: boolean; model?: string }
+
+const env = (k: string) => (process.env[k] ?? '').trim();
+const gatewayBase = () => (env('GATEWAY_BASE_URL') || 'https://gpt.teamsoclo.site').replace(/\/+$/, '').replace(/\/v1$/, '');
+
+/** The route set in AI_ROUTE, or null when it's empty or not one of the four. */
+export function aiRoute(): AiRoute | null {
+  const r = env('AI_ROUTE').toLowerCase();
+  return (AI_ROUTES as readonly string[]).includes(r) ? (r as AiRoute) : null;
+}
+
+function routeTarget(route: AiRoute): Target {
+  const key = (k: string) => env(k) || undefined;
+  switch (route) {
+    case 'openai': return { route, format: 'openai', url: 'https://api.openai.com/v1/chat/completions', key: key('OPENAI_API_KEY'), bearer: true, model: env('OPENAI_MODEL') || 'gpt-4o-mini' };
+    case 'claude': return { route, format: 'anthropic', url: 'https://api.anthropic.com/v1/messages', key: key('ANTHROPIC_API_KEY'), bearer: false, model: env('CLAUDE_MODEL') || 'claude-haiku-4-5' };
+    case 'gateway-openai': return { route, format: 'openai', url: gatewayBase() + '/v1/chat/completions', key: key('GATEWAY_OPENAI_KEY'), bearer: true, model: env('GATEWAY_OPENAI_MODEL') || 'gpt-5.6-luna' };
+    case 'gateway-claude': return { route, format: 'anthropic', url: gatewayBase() + '/v1/messages', key: key('GATEWAY_CLAUDE_KEY'), bearer: true, model: env('GATEWAY_CLAUDE_MODEL') || 'claude-haiku-4-5' };
+  }
+}
+
+/* ---------- the older setup (no AI_ROUTE) ---------- */
 
 /**
  * Which API a model runs on: OpenAI for gpt-… / chatgpt-… / o1, o3, o4-mini…, Claude for the rest.
  * AI_PROVIDER=openai|anthropic overrides it (for a gateway whose model names don't tell).
  */
-export type AiProvider = 'anthropic' | 'openai';
 export function aiProvider(model: string): AiProvider {
-  const forced = (process.env.AI_PROVIDER ?? '').trim().toLowerCase();
+  const forced = env('AI_PROVIDER').toLowerCase();
   if (forced === 'openai' || forced === 'anthropic') return forced;
   return /^(gpt-|chatgpt-|o\d)/i.test(model.trim()) ? 'openai' : 'anthropic';
 }
 
+function legacyTarget(model: string): Target {
+  if (aiProvider(model) === 'openai') {
+    return { route: 'legacy', format: 'openai', url: (env('OPENAI_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions', key: env('OPENAI_API_KEY') || undefined, bearer: true };
+  }
+  // ANTHROPIC_AUTH_TOKEN (a gateway token, sent as Bearer) wins over ANTHROPIC_API_KEY (sent as x-api-key).
+  const token = env('ANTHROPIC_AUTH_TOKEN');
+  return { route: 'legacy', format: 'anthropic', url: (env('ANTHROPIC_BASE_URL') || 'https://api.anthropic.com').replace(/\/+$/, '') + '/v1/messages', key: token || env('ANTHROPIC_API_KEY') || undefined, bearer: !!token };
+}
+
+/** The model most features use in the older setup (the same default they fall back to). */
+const mainModel = () => env('ANTHROPIC_MODEL') || 'claude-haiku-4-5';
+
+/** Where a call for this model goes. */
+const targetFor = (model: string): Target => {
+  const r = aiRoute();
+  return r ? routeTarget(r) : legacyTarget(model);
+};
+
 /**
- * AI_MODEL picks the model of every AI feature (CHAT_MODEL still overrides the chatbot's); the features read it as
- * ANTHROPIC_MODEL, the older name, which keeps working on its own. Called once at start-up, after .env is loaded.
+ * Called once at start-up, after .env is loaded. The features read their model as ANTHROPIC_MODEL: it's set to the
+ * route's model (or to AI_MODEL in the older setup), so everything that reads it agrees. Logs the route in use.
  */
 export function applyAiModel(): void {
-  if (process.env.AI_MODEL?.trim()) process.env.ANTHROPIC_MODEL = process.env.AI_MODEL.trim();
+  const r = aiRoute();
+  if (r) process.env.ANTHROPIC_MODEL = routeTarget(r).model!;
+  else if (env('AI_MODEL')) process.env.ANTHROPIC_MODEL = env('AI_MODEL');
+  for (const line of describeAi()) console.log('[AI] ' + line);
 }
 
-/** The model most features use (the same default they fall back to). */
-const mainModel = () => process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5';
-
-/** The key for a provider: OPENAI_API_KEY; for Claude ANTHROPIC_AUTH_TOKEN (a gateway token) wins over ANTHROPIC_API_KEY. */
-function keyFor(provider: AiProvider): string | undefined {
-  if (provider === 'openai') return process.env.OPENAI_API_KEY || undefined;
-  return process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY || undefined;
+/** What the AI setup is, for the start-up log: the route, address and model, and what's missing. */
+export function describeAi(): string[] {
+  const raw = env('AI_ROUTE');
+  const r = aiRoute();
+  const t = targetFor(mainModel());
+  const out = [(r ? 'route ' + r : 'no AI_ROUTE (older setup)') + ' → ' + t.url + ', model ' + (t.model ?? mainModel())];
+  if (raw && !r) out.push('WARNING: AI_ROUTE="' + raw + '" is not one of ' + AI_ROUTES.join(', ') + '; using the older setup.');
+  if (!t.key) out.push('WARNING: no key for this route, so AI is off.');
+  if (r && env('CHAT_MODEL')) out.push('CHAT_MODEL is ignored while AI_ROUTE is set (the chatbot uses the route model).');
+  return out;
 }
 
-/** The key for the provider of the AI model in use. Empty when AI isn't set up. */
-export function aiKey(config: ConfigService): string | undefined {
-  const model = config.get<string>('ANTHROPIC_MODEL') || mainModel();
-  if (aiProvider(model) === 'openai') return config.get<string>('OPENAI_API_KEY') || undefined;
-  return config.get<string>('ANTHROPIC_AUTH_TOKEN') || config.get<string>('ANTHROPIC_API_KEY') || undefined;
+/** The key for the AI in use (AI_ROUTE's, or the older setup's). Empty when AI isn't set up. */
+export function aiKey(_config?: ConfigService): string | undefined {
+  return targetFor(mainModel()).key;
 }
 
-function authHeaders(key: string): Record<string, string> {
-  return process.env.ANTHROPIC_AUTH_TOKEN ? { authorization: `Bearer ${key}` } : { 'x-api-key': key };
-}
-
-/** Sends a Claude-format request to the model's provider; an OpenAI answer comes back in Claude's format. */
-async function send(model: string, key: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-  if (aiProvider(model) === 'openai') {
-    const res = await fetch(openaiUrl(), {
+/** Sends a Claude-format request; an OpenAI route converts it to Chat Completions and the answer back to Claude's format. */
+async function send(t: Target, key: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  const k = t.key ?? key;
+  if (t.format === 'openai') {
+    const res = await fetch(t.url, {
       method: 'POST',
       signal,
-      headers: { authorization: `Bearer ${keyFor('openai') ?? key}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' },
       body: JSON.stringify(toOpenAiRequest(body))
     });
     return toClaudeResponse(res, !!body.stream);
   }
-  return fetch(messagesUrl(), {
+  return fetch(t.url, {
     method: 'POST',
     signal,
-    headers: { ...authHeaders(keyFor('anthropic') ?? key), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    headers: { ...(t.bearer ? { authorization: `Bearer ${k}` } : { 'x-api-key': k }), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify(body)
   });
 }
@@ -85,8 +135,8 @@ function aiSignal(caller?: AbortSignal): AbortSignal {
 interface Usage { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
 
 /**
- * Calls the AI like fetch() with a Claude Messages request (sent to Claude or, for an OpenAI model, converted to OpenAI's
- * Chat Completions and the answer converted back) and writes an audit entry for the call: the action, model, status, time and tokens.
+ * Calls the AI like fetch() with a Claude Messages request (sent as it is to a Claude API, or converted to OpenAI's Chat
+ * Completions and the answer converted back, by the route above) and writes an audit entry for the call: the action, model, status, time and tokens.
  * `body` is the request body (it's sent as JSON). For streamed calls the tokens are read from a copy of the stream,
  * so the caller reads the response exactly as before.
  */
@@ -97,12 +147,15 @@ export async function claudeFetch(
   opts: { signal?: AbortSignal; detail?: string } = {}
 ): Promise<Response> {
   const started = Date.now();
-  const model = typeof body.model === 'string' ? body.model : '';
+  const t = targetFor(typeof body.model === 'string' ? body.model : '');
+  // With AI_ROUTE the route's model is used, whatever the feature asked for.
+  const sent = t.model ? { ...body, model: t.model } : body;
+  const model = typeof sent.model === 'string' ? sent.model : '';
   const detail = (opts.detail ?? '').slice(0, 120);
   const base = { kind: 'ai', action, model, detail };
   let res: Response;
   try {
-    res = await send(model, key, body, aiSignal(opts.signal));
+    res = await send(t, key, sent, aiSignal(opts.signal));
   } catch (e) {
     const aborted = e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
     audit({ ...base, ok: false, status: 0, ms: Date.now() - started, inTokens: 0, outTokens: 0, error: aborted ? e.name : String(e).slice(0, 300) });

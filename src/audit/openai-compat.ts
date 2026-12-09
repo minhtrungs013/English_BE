@@ -19,11 +19,8 @@ interface OpenAiMessage {
   tool_call_id?: string;
 }
 
-/** OpenAI's base URL; OPENAI_BASE_URL points it at a gateway with OpenAI's format (default: OpenAI's own API). */
-export const openaiUrl = () => (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '') + '/chat/completions';
-
-/** Reasoning models (o1, o3, o4-mini, gpt-5…) take max_completion_tokens instead of max_tokens. */
-const isReasoning = (model: string) => /^(o\d|gpt-5)/i.test(model);
+/** Reasoning models (o1, o3, o4-mini, gpt-5, gpt-6…) take max_completion_tokens instead of max_tokens. */
+const isReasoning = (model: string) => /^(o\d|gpt-[5-9])/i.test(model);
 
 const textOf = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b === 'object' && 'text' in b ? String((b as { text: unknown }).text ?? '') : '')).join('') : '';
