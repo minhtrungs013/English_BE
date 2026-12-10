@@ -15,7 +15,7 @@ import { ProfileService } from '../profile/profile.service';
 import { WordsModule } from '../words/words.module';
 import { WordsService, type MyWord } from '../words/words.service';
 import { PracticeModule, PracticeService } from './practice';
-import { capFirst, containsWord, MISTAKE_TYPES, SentenceAttempt, SentenceAttemptSchema, type MistakeType, type SentenceMistake } from './sentence-grade';
+import { capFirst, containsWord, inSentence, MISTAKE_TYPES, SentenceAttempt, SentenceAttemptSchema, type MistakeType, type SentenceMistake } from './sentence-grade';
 
 /**
  * Practice → Translate: a Vietnamese sentence, the learner writes it in English. It's for going over MY words:
@@ -397,6 +397,8 @@ export class TranslateService {
       const y = m as Record<string, unknown>;
       const type = (MISTAKE_TYPES as readonly string[]).includes(y.type as string) ? (y.type as MistakeType) : 'other';
       const wrong = str(y.wrong, 80), fix = str(y.fix, 80);
+      // A "mistake" in words I never wrote (the AI once turned "Quick" into "Claude"): left out.
+      if (wrong && !inSentence(wrong, answer)) return [];
       return wrong || fix ? [{ type, wrong, fix, explainVi: str(y.explainVi, 200) }] : [];
     });
     const n = Number(o.score);

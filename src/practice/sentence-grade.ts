@@ -72,6 +72,16 @@ export function capFirst(s: string): string {
   return s.replace(/\p{L}/u, (c) => c.toUpperCase());
 }
 
+/**
+ * Whether the "wrong" part of a mistake is really in what the learner wrote (case, punctuation and spacing aside).
+ * The AI sometimes reports words the learner never wrote (once "Claude" for "Quick"): those mistakes are dropped.
+ */
+export function inSentence(part: string, sentence: string): boolean {
+  const n = (s: string) => ' ' + s.toLowerCase().replace(/[‘’`]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  const p = n(part).trim();
+  return !p || n(sentence).includes(p);
+}
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** Cheap local check before paying for AI: does the sentence contain the word (or a likely form of it)? */
@@ -105,6 +115,7 @@ export async function gradeSentence(key: string, model: string, t: GradeTarget, 
     const x = m as Record<string, unknown>;
     const type = (MISTAKE_TYPES as readonly string[]).includes(x.type as string) ? (x.type as MistakeType) : 'other';
     const wrong = str(x.wrong, 80), fix = str(x.fix, 80);
+    if (wrong && !inSentence(wrong, sentence)) return [];
     return wrong || fix ? [{ type, wrong, fix, explainVi: str(x.explainVi, 200) }] : [];
   });
   const n = Number(o.score);
