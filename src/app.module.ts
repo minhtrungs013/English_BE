@@ -9,6 +9,7 @@ import { AuditModule } from './audit/audit';
 import { PlanModule } from './plans/plans';
 import { AdminModule } from './admin/admin';
 import { PracticeModule } from './practice/practice';
+import { TranslateModule } from './practice/translate';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories';
 import { ChatModule } from './chat/chat';
@@ -43,6 +44,7 @@ import { PhraseAiModule } from './phrases/phrase-ai';
     PlanModule,
     AdminModule,
     PracticeModule,
+    TranslateModule,
     AuthModule,
     ProfileModule,
     WordsModule,

@@ -60,6 +60,8 @@ export class Profile {
   @Prop({ type: SchemaFactory.createForClass(Autofill), default: () => ({}) }) phraseAi: Autofill;
   /** Today's role-plays with AI. */
   @Prop({ type: SchemaFactory.createForClass(Autofill), default: () => ({}) }) roleplay: Autofill;
+  /** Today's translations checked by AI (Practice → Translate). */
+  @Prop({ type: SchemaFactory.createForClass(Autofill), default: () => ({}) }) translate: Autofill;
 }
 
 export type ProfileDocument = HydratedDocument<Profile>;

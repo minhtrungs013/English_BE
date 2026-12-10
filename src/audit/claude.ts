@@ -144,7 +144,7 @@ export async function claudeFetch(
   action: string,
   key: string,
   body: Record<string, unknown>,
-  opts: { signal?: AbortSignal; detail?: string } = {}
+  opts: { signal?: AbortSignal; detail?: string; shared?: boolean } = {}
 ): Promise<Response> {
   const started = Date.now();
   const t = targetFor(typeof body.model === 'string' ? body.model : '');
@@ -152,7 +152,8 @@ export async function claudeFetch(
   const sent = t.model ? { ...body, model: t.model } : body;
   const model = typeof sent.model === 'string' ? sent.model : '';
   const detail = (opts.detail ?? '').slice(0, 120);
-  const base = { kind: 'ai', action, model, detail };
+  // shared: content every learner reuses (e.g. translation sentences): the app pays, not the user's daily AI tokens.
+  const base = { kind: 'ai', action, model, detail, ...(opts.shared ? { userId: '' } : {}) };
   let res: Response;
   try {
     res = await send(t, key, sent, aiSignal(opts.signal));

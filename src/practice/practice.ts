@@ -134,7 +134,7 @@ export class PracticeService {
   ) {}
 
   /** Sentence keys used as questions in the courses I take. */
-  private async courseKeys(user: string): Promise<Set<string>> {
+  async courseKeys(user: string): Promise<Set<string>> {
     const courseIds = (await this.enrollments.find({ user }, { courseId: 1 }).lean()).map((e) => e.courseId);
     if (!courseIds.length) return new Set();
     const items = await this.bank.find({ courseId: { $in: courseIds }, kind: { $in: QUESTION_KINDS }, status: 'approved' }, { prompt: 1, answer: 1 }).lean();
@@ -196,6 +196,13 @@ export class PracticeService {
         return item;
       })
     };
+  }
+
+  /** My records for these sentence keys. */
+  async seenOf(user: string, keys: string[]): Promise<Map<string, { ok: number; lastOk: boolean | null; lastAt: Date }>> {
+    if (!keys.length) return new Map();
+    const list = await this.seen.find({ user, key: { $in: keys } }, { key: 1, ok: 1, lastOk: 1, lastAt: 1 }).lean();
+    return new Map(list.map((s) => [s.key, { ok: s.ok, lastOk: s.lastOk, lastAt: new Date(s.lastAt) }]));
   }
 
   /** Records practised sentences (and whether I got them right). */

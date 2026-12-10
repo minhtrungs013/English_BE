@@ -5,7 +5,7 @@ import { todayKey } from '../common/day';
 import { User, UserSchema } from '../users/user.schema';
 
 /** The daily allowances a plan sets. Counts: 0 turns the feature off. tokens: 0 means no token cap. */
-export const LIMIT_KEYS = ['chat', 'autofill', 'courseAi', 'sentence', 'usage', 'phraseAi', 'roleplay', 'tokens'] as const;
+export const LIMIT_KEYS = ['chat', 'autofill', 'courseAi', 'sentence', 'usage', 'phraseAi', 'roleplay', 'translate', 'tokens'] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type Limits = Record<LimitKey, number>;
 
@@ -28,6 +28,8 @@ export class Plan {
   @Prop({ default: 10, min: 0 }) phraseAi: number;
   /** Role-plays with AI a day (one conversation each). */
   @Prop({ default: 2, min: 0 }) roleplay: number;
+  /** Translations checked by AI a day (Practice → Translate; a translation that matches a known answer is free). */
+  @Prop({ default: 20, min: 0 }) translate: number;
   /** AI tokens a day (in + out, all features together); 0 = no cap. */
   @Prop({ default: 0, min: 0 }) tokens: number;
 }
@@ -78,10 +80,13 @@ export class PlanService implements OnApplicationBootstrap {
     // Plans made before phrase AI and role-plays existed.
     await this.plans.updateMany({ phraseAi: { $exists: false }, isDefault: true }, { $set: { phraseAi: 10, roleplay: 2 } });
     await this.plans.updateMany({ phraseAi: { $exists: false } }, { $set: { phraseAi: 50, roleplay: 10 } });
+    // Plans made before Translate existed: the default plan gets 20 AI checks a day, the others 100.
+    await this.plans.updateMany({ translate: { $exists: false }, isDefault: true }, { $set: { translate: 20 } });
+    await this.plans.updateMany({ translate: { $exists: false } }, { $set: { translate: 100 } });
     if (await this.plans.exists({})) return;
     await this.plans.create([
-      { name: 'Standard', isDefault: true, chat: legacyLimit('CHAT_DAILY_LIMIT', 30), autofill: legacyLimit('AUTOFILL_DAILY_LIMIT', 3), courseAi: legacyLimit('COURSE_AI_DAILY_LIMIT', 30), sentence: 10, usage: 5, phraseAi: 10, roleplay: 2, tokens: 50_000 },
-      { name: 'Pro', isDefault: false, chat: 100, autofill: 30, courseAi: 100, sentence: 50, usage: 30, phraseAi: 50, roleplay: 10, tokens: 300_000 }
+      { name: 'Standard', isDefault: true, chat: legacyLimit('CHAT_DAILY_LIMIT', 30), autofill: legacyLimit('AUTOFILL_DAILY_LIMIT', 3), courseAi: legacyLimit('COURSE_AI_DAILY_LIMIT', 30), sentence: 10, usage: 5, phraseAi: 10, roleplay: 2, translate: 20, tokens: 50_000 },
+      { name: 'Pro', isDefault: false, chat: 100, autofill: 30, courseAi: 100, sentence: 50, usage: 30, phraseAi: 50, roleplay: 10, translate: 100, tokens: 300_000 }
     ]);
     this.log.log('Created the Standard (default) and Pro plans.');
   }
@@ -146,7 +151,7 @@ export class PlanService implements OnApplicationBootstrap {
     // Users with no plan, or with a plan that was deleted, are on the default plan.
     const onDefault = counts.filter((c) => !c._id || !ids.has(c._id)).reduce((s, c) => s + c.n, 0);
     return plans.map((p) => ({
-      id: String(p._id), name: p.name, isDefault: p.isDefault, chat: p.chat, autofill: p.autofill, courseAi: p.courseAi, sentence: p.sentence ?? 0, usage: p.usage ?? 0, phraseAi: p.phraseAi ?? 0, roleplay: p.roleplay ?? 0, tokens: p.tokens,
+      id: String(p._id), name: p.name, isDefault: p.isDefault, chat: p.chat, autofill: p.autofill, courseAi: p.courseAi, sentence: p.sentence ?? 0, usage: p.usage ?? 0, phraseAi: p.phraseAi ?? 0, roleplay: p.roleplay ?? 0, translate: p.translate ?? 0, tokens: p.tokens,
       users: (n.get(String(p._id)) ?? 0) + (p.isDefault ? onDefault : 0)
     }));
   }
