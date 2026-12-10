@@ -34,6 +34,8 @@ const TENSE_REVIEW = 2;
 const WARMUP_WORDS = 6;
 /** Of those, at most this many weak words (still to fix); the rest are words not seen for the longest time. */
 const WARMUP_WEAK = 4;
+/** Practice questions per warm-up word (6 words → 12 questions). */
+const WARMUP_PER_WORD = 2;
 
 /** How a learner stands with one word: answers in homework and warm-ups, oldest first. */
 interface WordRecord {
@@ -516,11 +518,19 @@ export class HomeworkService {
     const bank = (await this.questions.approved(id, Array.from({ length: day - 1 }, (_, i) => i + 1))).filter((b) => QUESTION_KINDS.includes(b.kind));
     const pool = await this.poolFor(days);
     const types: QuestionType[] = ['meaning', 'word', 'type', 'blank'];
-    const questions = picked.map((w) => {
+    // WARMUP_PER_WORD questions per word, each of a different type; one round over all the words, then the next,
+    // so the same word never comes twice in a row.
+    const perWord = picked.map((w) => {
       const tense = shuffle(bank.filter((b) => b.word.toLowerCase() === w.word.toLowerCase()))[0];
-      const q = tense && Math.random() < 0.5 ? fromBank(tense, true, tense.kind === 'wordFill' ? label(w) : '') : makeQuestion(w, types[Math.floor(Math.random() * types.length)], true, pool);
-      return { type: q.type, word: q.word, prompt: q.prompt, hint: q.hint, choices: q.choices, answer: q.answer, accept: q.accept, tense: q.tense ?? '', tenseLabel: tenseLabel(q.tense ?? ''), explain: q.explain ?? '' };
+      const order = shuffle([...types]);
+      const qs: Question[] = [];
+      if (tense && Math.random() < 0.5) qs.push(fromBank(tense, true, tense.kind === 'wordFill' ? label(w) : ''));
+      for (const t of order) if (qs.length < WARMUP_PER_WORD) qs.push(makeQuestion(w, t, true, pool));
+      return qs;
     });
+    const questions = Array.from({ length: WARMUP_PER_WORD }, (_, r) => perWord.map((qs) => qs[r]).filter(Boolean)).flat().map((q) => (
+      { type: q.type, word: q.word, prompt: q.prompt, hint: q.hint, choices: q.choices, answer: q.answer, accept: q.accept, tense: q.tense ?? '', tenseLabel: tenseLabel(q.tense ?? ''), explain: q.explain ?? '' }
+    ));
     // The warm-up already includes the answers, so the grammar can come along (shown once a question is answered).
     const grammar = await this.grammarOf(questions);
     return {
