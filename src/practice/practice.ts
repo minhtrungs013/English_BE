@@ -35,7 +35,7 @@ export const SentenceSeenSchema = SchemaFactory.createForClass(SentenceSeen);
 SentenceSeenSchema.index({ user: 1, key: 1 }, { unique: true });
 
 /** The practice modes whose answers are counted per word. */
-export const PRACTICE_WORD_MODES = ['mc', 'trans', 'listen', 'wordform', 'fill', 'tense', 'dictation'] as const;
+export const PRACTICE_WORD_MODES = ['mc', 'trans', 'listen', 'wordform', 'fill', 'tense', 'dictation', 'translate'] as const;
 export type PracticeWordMode = (typeof PRACTICE_WORD_MODES)[number];
 const DAY_MS = 86_400_000;
 /** How many recent wrong answers a record keeps (for "wrong this week"). */

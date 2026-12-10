@@ -92,7 +92,7 @@ const norm = (v: unknown): string => JSON.stringify(Array.isArray(v)
   : v ?? '');
 const importKeyOf = (word: string) => word.trim().toLowerCase().replace(/\s+/g, ' ');
 const blank = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length);
-export const AUDIT_ACTIONS = ['chat', 'lookup', 'lookup-family', 'library-regenerate', 'phrase-sentence', 'phrase-words', 'roleplay', 'tense-questions', 'dialogue', 'sentence-check', 'homework-sentence', 'recap', 'translate-fill', 'translate-check'] as const;
+export const AUDIT_ACTIONS = ['chat', 'lookup', 'lookup-family', 'library-regenerate', 'phrase-sentence', 'phrase-words', 'roleplay', 'tense-questions', 'dialogue', 'sentence-check', 'homework-sentence', 'recap', 'translate-fill', 'translate-write', 'translate-check'] as const;
 export class AuditQuery extends PageQuery {
   @IsOptional() @IsIn(AUDIT_ACTIONS) action?: string;
   @IsOptional() @IsIn(['ok', 'failed']) status?: string;
