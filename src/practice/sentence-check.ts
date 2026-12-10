@@ -10,7 +10,7 @@ import { sentenceKey } from '../courses/sentence-rules';
 import { LibraryWord } from '../library/library.schema';
 import { ProfileService } from '../profile/profile.service';
 import { WordsService } from '../words/words.service';
-import { containsWord, gradeSentence, MISTAKE_TYPES, SentenceAttempt, SentenceSuggestion, type SentenceGrade } from './sentence-grade';
+import { capFirst, containsWord, gradeSentence, MISTAKE_TYPES, SentenceAttempt, SentenceSuggestion, type SentenceGrade } from './sentence-grade';
 import { aiKey } from '../audit/claude';
 
 export { MISTAKE_TYPES };
@@ -22,7 +22,7 @@ const WEEKS = 8;
 
 export class SentenceCheckDto {
   @IsMongoId() wordId: string;
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : value))
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? capFirst(value.replace(/\s+/g, ' ').trim()) : value))
   @IsString() @MinLength(8, { message: 'Please write a full sentence.' }) @MaxLength(MAX_LEN, { message: 'Please keep the sentence under ' + MAX_LEN + ' characters.' })
   sentence: string;
 }

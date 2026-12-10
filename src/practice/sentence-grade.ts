@@ -60,12 +60,17 @@ Return ONLY a JSON object:
 - "meaningOk": true if the word is used with a correct meaning for its part of speech
 - "natural": true if a native speaker at work could say it as is
 - "score": integer 0–10. 0 when the word is missing, the meaning is wrong, or it isn't an English sentence. 1–6 for grammar mistakes (by how serious). 7–8 correct but plain or slightly unnatural. 9–10 correct and natural.
-- "mistakes": up to 4 items {"type": one of ${MISTAKE_TYPES.map((t) => '"' + t + '"').join(', ')}, "wrong": the wrong part exactly as written, "fix": the correction (the words that replace "wrong" in "corrected"), "explainVi": one short sentence in Vietnamese}. [] when there are none.
+- "mistakes": up to 4 items {"type": one of ${MISTAKE_TYPES.map((t) => '"' + t + '"').join(', ')}, "wrong": the wrong part exactly as written, "fix": the correction (the words that replace "wrong" in "corrected"), "explainVi": one short sentence in Vietnamese}. [] when there are none. Never count capital letters or a missing full stop at the end as mistakes, and don't lower the score for them.
 - "corrected": the sentence with only the mistakes fixed (same idea, minimal changes); equal to the input when it has no mistakes
 - "better": one natural workplace sentence using the target word, a bit richer than the learner's
 - "betterVi": Vietnamese translation of "better"
 - "feedbackVi": 1–2 short encouraging sentences in Vietnamese: what is good and what to improve
 - "lesson": the id of the grammar lesson that best helps with the main mistake, or "" when none fits. Lessons: ${CHAT_LESSONS.map((l) => l.id + ' = ' + l.name).join('; ')}`;
+
+/** The first letter in upper case: a learner shouldn't lose points for not starting with a capital. */
+export function capFirst(s: string): string {
+  return s.replace(/\p{L}/u, (c) => c.toUpperCase());
+}
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -85,6 +90,7 @@ export function containsWord(sentence: string, word: string, family: string[] = 
 
 /** Asks Claude to grade the sentence. Throws when the call or its answer fails. */
 export async function gradeSentence(key: string, model: string, t: GradeTarget, sentence: string, action = 'sentence-check'): Promise<SentenceGrade> {
+  sentence = capFirst(sentence);
   const userMsg = 'TARGET WORD: ' + t.word + ' (' + t.pos + ')' + (t.meaning ? ' — ' + t.meaning : '') + (t.vi ? ' [' + t.vi + ']' : '') + '\nLEARNER SENTENCE: ' + sentence;
   const res = await claudeFetch(action, key, { model, max_tokens: 900, system: SYSTEM, messages: [{ role: 'user', content: userMsg }] },
     { signal: AbortSignal.timeout(30_000), detail: t.word + ': ' + sentence });
