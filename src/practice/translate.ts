@@ -131,7 +131,7 @@ export class IdParam {
 }
 
 /** A sentence to translate; the answer isn't sent until the learner checks or gives up. */
-export interface TranslateCard { id: string; vi: string; words: { word: string; vi: string }[]; topic: string; level: string; tense: string; tenseLabel: string }
+export interface TranslateCard { id: string; /** My word's id (to ask for another sentence for it). */ wordId: string; vi: string; words: { word: string; vi: string }[]; topic: string; level: string; tense: string; tenseLabel: string }
 export interface TranslateResult {
   /** match: same as a known answer · ai: graded by AI · self: no AI (limit reached, AI off or failed): compare and mark it yourself. */
   how: 'match' | 'ai' | 'self';
@@ -294,7 +294,7 @@ export class TranslateService {
       const x = picked.get(lower(w.word));
       if (!x) { missing.push(w.word); continue; }
       // My own meaning of the word (the sentence is shared, my word list isn't).
-      items.push({ id: String(x._id), vi: x.vi, words: [{ word: w.word, vi: w.vi }], topic: x.topic, level: x.level, tense: x.tense, tenseLabel: TENSE_LABEL[x.tense as Tense] ?? '' });
+      items.push({ id: String(x._id), wordId: w.id, vi: x.vi, words: [{ word: w.word, vi: w.vi }], topic: x.topic, level: x.level, tense: x.tense, tenseLabel: TENSE_LABEL[x.tense as Tense] ?? '' });
     }
     return { items, missing };
   }
